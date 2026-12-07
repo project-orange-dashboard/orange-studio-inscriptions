@@ -1,0 +1,60 @@
+name: Invitations
+# Invite chaque adresse mail de la liste de Théo (secret OWNERS_EMAILS, une par ligne) dans l'équipe owners-box.
+# GitHub ne laisse accepter l'invitation qu'au compte qui a cette adresse vérifiée : une adresse = un seul compte.
+# Une invitation expire après 7 jours : elle est renvoyée toute seule. Rien n'est écrit dans les journaux (pas d'adresse).
+on:
+  schedule:
+    - cron: "7 6 * * *"
+  workflow_dispatch:
+permissions: {}
+concurrency: invitations
+jobs:
+  inviter:
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          GH_TOKEN: ${{ secrets.ORG_TOKEN }}
+          OWNERS: ${{ secrets.OWNERS_EMAILS }}
+          INVITES: ${{ vars.INVITES }}
+          REPO: ${{ github.repository }}
+        shell: python
+        run: |
+          import json, os, subprocess
+          ORG = "project-orange-dashboard"
+          def api(*a):
+              r = subprocess.run(["gh", "api", *a], capture_output=True, text=True)
+              return r.returncode, r.stdout
+          def liste(chemin):
+              code, out = api("--paginate", "--slurp", chemin)
+              return [x for page in json.loads(out) for x in page] if code == 0 and out.strip() else []
+          emails = sorted({l.strip().lower() for l in (os.environ.get("OWNERS") or "").splitlines() if "@" in l})
+          etat = json.loads(os.environ.get("INVITES") or "{}")
+          _, tid = api(f"orgs/{ORG}/teams/owners-box", "--jq", ".id")
+          attente = {(i.get("email") or "").lower(): i for i in liste(f"orgs/{ORG}/invitations")}
+          ratees = {}
+          for f in liste(f"orgs/{ORG}/failed_invitations"):
+              e = (f.get("email") or "").lower()
+              if e and f.get("created_at", "") >= ratees.get(e, {}).get("created_at", ""):
+                  ratees[e] = f
+          n = {"envoyees": 0, "en_attente": 0, "rejointes": 0, "erreurs": 0}
+          for e in emails:
+              s = etat.setdefault(e, {})
+              if s.get("ok"):
+                  n["rejointes"] += 1; continue
+              if e in attente:
+                  s["invite"] = attente[e]["created_at"]; n["en_attente"] += 1; continue
+              derniere = s.get("invite")
+              r = ratees.get(e)
+              if derniere and not (r and r.get("created_at", "") >= derniere):
+                  s["ok"] = True; n["rejointes"] += 1; continue      # ni en attente ni expirée : acceptée
+              code, out = api("-X", "POST", f"orgs/{ORG}/invitations", "-f", f"email={e}", "-f", "role=direct_member",
+                              "-F", f"team_ids[]={tid.strip()}")
+              if code == 0:
+                  s["invite"] = json.loads(out)["created_at"]; n["envoyees"] += 1
+              else:
+                  n["erreurs"] += 1
+          for e in list(etat):
+              if e not in emails:
+                  del etat[e]
+          subprocess.run(["gh", "variable", "set", "INVITES", "-R", os.environ["REPO"], "--body", json.dumps(etat)], check=True)
+          print(f"{len(emails)} adresses : {n}")
