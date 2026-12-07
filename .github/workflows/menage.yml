@@ -1,0 +1,19 @@
+name: Menage
+# efface l'historique des inscriptions (les pseudos ne restent pas visibles)
+on:
+  schedule:
+    - cron: "23 * * * *"
+  workflow_dispatch:
+permissions: {}
+jobs:
+  menage:
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          GH_TOKEN: ${{ secrets.ORG_TOKEN }}
+          REPO: ${{ github.repository }}
+          MOI: ${{ github.run_id }}
+        run: |
+          for id in $(gh api "repos/$REPO/actions/runs?status=completed&per_page=100" --jq '.workflow_runs[].id'); do
+            [ "$id" = "$MOI" ] || gh api -X DELETE "repos/$REPO/actions/runs/$id" --silent || true
+          done

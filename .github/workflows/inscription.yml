@@ -1,0 +1,29 @@
+name: Inscription
+on:
+  issues:
+    types: [opened]
+permissions: {}
+concurrency: inscriptions
+jobs:
+  inscrire:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Donner l'accès puis effacer la demande
+        env:
+          GH_TOKEN: ${{ secrets.ORG_TOKEN }}
+          CODE: ${{ secrets.INSCRIPTION_CODE }}
+          QUI: ${{ github.event.issue.user.login }}
+          CORPS: ${{ github.event.issue.body }}
+          ID: ${{ github.event.issue.node_id }}
+        run: |
+          set -u
+          ORG=project-orange-dashboard
+          if [ -n "$CODE" ] && printf '%s' "$CORPS" | grep -qF "$CODE"; then
+            for d in orange-studio studio-musiques; do
+              gh api -X PUT "repos/$ORG/$d/collaborators/$QUI" -f permission=pull --silent || echo "accès $d : échec"
+            done
+            echo "demande acceptée"
+          else
+            echo "demande refusée (code absent)"
+          fi
+          gh api graphql -f query='mutation($id:ID!){deleteIssue(input:{issueId:$id}){clientMutationId}}' -f id="$ID" --silent || echo "effacement : échec"
