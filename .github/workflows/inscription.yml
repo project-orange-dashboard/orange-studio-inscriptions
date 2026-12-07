@@ -18,7 +18,8 @@ jobs:
         run: |
           set -u
           ORG=project-orange-dashboard
-          if [ -n "$CODE" ] && printf '%s' "$CORPS" | grep -qF "$CODE"; then
+          code=$(printf '%s' "$CODE" | tr -d '[:space:]'); corps=$(printf '%s' "$CORPS" | tr -d '[:space:]')
+          if [ -n "$code" ] && [ "$corps" = "$code" ]; then
             for d in orange-studio studio-musiques; do
               gh api -X PUT "repos/$ORG/$d/collaborators/$QUI" -f permission=pull --silent || echo "accès $d : échec"
             done
